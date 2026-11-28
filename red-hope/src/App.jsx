@@ -4,7 +4,7 @@ import { supabase, isSupabaseConfigured } from './lib/supabase';
 import {
   Activity, Award, Bell, Check, CheckCircle2, Clock, Droplet,
   HeartHandshake, History, LayoutDashboard, LogOut, MapPin,
-  Menu, Plus, Search, Settings, ShieldAlert, User, Users, X
+  Menu, Plus, Search, ShieldAlert, User, X
 } from 'lucide-react';
 
 const GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
@@ -68,7 +68,7 @@ export default function App() {
     window.setTimeout(() => setNotice(''), 4500);
   };
 
-  // LOAD ALL USER DATA
+  // LOAD USER DATA
   const loadAll = useCallback(async (uid) => {
     if (!supabase || !uid) return;
 
@@ -109,6 +109,9 @@ export default function App() {
     if (p.data) {
       setProfile({ ...emptyProfile, ...p.data });
       setProfileForm({ ...emptyProfile, ...p.data });
+    } else {
+      setProfile(emptyProfile);
+      setProfileForm(emptyProfile);
     }
 
     if (r.data) setRequests(r.data);
@@ -145,8 +148,15 @@ export default function App() {
     }
   }, [session, loadAll]);
 
-  const refresh = () =>
-    session?.user && loadAll(session.user.id);
+  const refresh = () => {
+    if (session?.user) return loadAll(session.user.id);
+  };
+
+  // PHONE VALIDATION
+  const isValidPhone = (phone) => {
+    const normalized = phone.replace(/[\s()-]/g, '');
+    return /^\+?\d{7,15}$/.test(normalized);
+  };
 
   // LOGIN
   const signIn = async (e) => {
@@ -175,12 +185,12 @@ export default function App() {
     }
 
     if (!auth.email.trim()) {
-      flash('Email address is required.');
+      flash('Email is required.');
       return;
     }
 
     if (auth.password.length < 6) {
-      flash('Password must be at least 6 characters.');
+      flash('Password must contain at least 6 characters.');
       return;
     }
 
@@ -190,9 +200,7 @@ export default function App() {
       email: auth.email.trim(),
       password: auth.password,
       options: {
-        data: {
-          full_name: fullName
-        }
+        data: { full_name: fullName }
       }
     });
 
@@ -201,7 +209,7 @@ export default function App() {
     if (error) {
       flash(error.message);
     } else if (data.session) {
-      flash('Account created. Complete your profile with your contact number.');
+      flash('Account created. Complete your profile with your phone number.');
     } else {
       flash('Account created. Please log in to continue.');
     }
@@ -211,12 +219,6 @@ export default function App() {
   const signOut = async () => {
     await supabase.auth.signOut();
     setPage('dashboard');
-  };
-
-  // PHONE VALIDATION
-  const isValidPhone = (phone) => {
-    const normalized = phone.replace(/[\s()-]/g, '');
-    return /^\+?\d{7,15}$/.test(normalized);
   };
 
   // SAVE PROFILE
@@ -254,11 +256,9 @@ export default function App() {
       full_name: fullName,
       phone,
       latitude: profileForm.latitude === ''
-        ? null
-        : Number(profileForm.latitude),
+        ? null : Number(profileForm.latitude),
       longitude: profileForm.longitude === ''
-        ? null
-        : Number(profileForm.longitude)
+        ? null : Number(profileForm.longitude)
     };
 
     const { error } = await supabase
@@ -286,7 +286,13 @@ export default function App() {
       !(profile.phone || '').trim() ||
       !profile.blood_group
     ) {
-      flash('Please complete your profile first.');
+      flash('Complete your profile with name, phone and blood group first.');
+      setPage('profile');
+      return;
+    }
+
+    if (!isValidPhone(profile.phone)) {
+      flash('Please update your contact number.');
       setPage('profile');
       return;
     }
@@ -326,12 +332,12 @@ export default function App() {
         notes: ''
       });
 
+      await refresh();
       setPage('my-requests');
-      refresh();
     }
   };
 
-  // ACCEPT BLOOD REQUEST
+  // ACCEPT REQUEST
   const acceptRequest = async (id) => {
     if (
       !(profile.full_name || '').trim() ||
@@ -339,6 +345,12 @@ export default function App() {
       !profile.blood_group
     ) {
       flash('Complete your profile before accepting a request.');
+      setPage('profile');
+      return;
+    }
+
+    if (!isValidPhone(profile.phone)) {
+      flash('Please enter a valid contact number.');
       setPage('profile');
       return;
     }
@@ -355,16 +367,18 @@ export default function App() {
     if (error) {
       flash(error.message);
     } else {
-      flash('Request accepted successfully.');
-      refresh();
+      flash('Request accepted successfully. Contact details are now available.');
+      await refresh();
     }
   };
 
   // CONFIRM DONATION
   const confirmDonation = async (id) => {
-    if (!window.confirm(
+    const confirmed = window.confirm(
       'Confirm that the blood donation has actually been completed?'
-    )) return;
+    );
+
+    if (!confirmed) return;
 
     setLoading(true);
 
@@ -378,12 +392,12 @@ export default function App() {
     if (error) {
       flash(error.message);
     } else {
-      flash('Donation confirmed. History and achievements updated.');
-      refresh();
+      flash('Donation confirmed. Donor history and achievements updated.');
+      await refresh();
     }
   };
 
-  // NOTIFICATION READ
+  // MARK NOTIFICATION AS READ
   const markRead = async (id) => {
     const { error } = await supabase
       .from('notifications')
@@ -415,33 +429,30 @@ export default function App() {
       return;
     }
 
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const f = {
-          ...profileForm,
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude
-        };
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      const f = {
+        ...profileForm,
+        latitude: pos.coords.latitude,
+        longitude: pos.coords.longitude
+      };
 
-        setProfileForm(f);
+      setProfileForm(f);
 
-        const { error } = await supabase
-          .from('profiles')
-          .upsert({
-            ...f,
-            id: session.user.id
-          });
+      const { error } = await supabase
+        .from('profiles')
+        .upsert({
+          ...f,
+          id: session.user.id
+        });
 
-        if (error) {
-          flash(error.message);
-        } else {
-          setProfile({ ...emptyProfile, ...f });
-          flash('Your location has been saved.');
-          refresh();
-        }
-      },
-      () => flash('Location permission was not granted.')
-    );
+      if (error) {
+        flash(error.message);
+      } else {
+        setProfile({ ...emptyProfile, ...f });
+        flash('Location saved successfully.');
+        await refresh();
+      }
+    }, () => flash('Location permission was not granted.'));
   };
 
   // FILTER REQUESTS
@@ -459,6 +470,10 @@ export default function App() {
 
   const totalDonations = donations.filter(
     d => d.donor_id === session?.user?.id
+  ).length;
+
+  const receivedDonations = donations.filter(
+    d => d.receiver_id === session?.user?.id
   ).length;
 
   const unread = notifications.filter(n => !n.is_read).length;
@@ -507,7 +522,6 @@ export default function App() {
 
   return (
     <div className="app-shell">
-
       <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
         <div className="brand">
           <span className="brand-mark">
@@ -560,7 +574,6 @@ export default function App() {
       </aside>
 
       <main className="main-area">
-
         <header className="topbar">
           <button
             className="icon-btn mobile-menu"
@@ -595,8 +608,7 @@ export default function App() {
 
         {notice && (
           <div className="toast" onClick={() => setNotice('')}>
-            {notice}
-            <X size={16} />
+            {notice} <X size={16} />
           </div>
         )}
 
@@ -632,9 +644,7 @@ export default function App() {
               <Stat icon={Droplet} label="Donations completed" value={totalDonations} />
               <Stat icon={HeartHandshake} label="Requests I accepted" value={acceptances.length} />
               <Stat icon={Activity} label="My blood requests" value={myRequests.length} />
-              <Stat
-                icon={Award}
-                label="Achievements earned"
+              <Stat icon={Award} label="Achievements earned"
                 value={achievements.filter(a => totalDonations >= a.count).length}
               />
             </div>
@@ -664,26 +674,17 @@ export default function App() {
 
                 <button className="quick-action" onClick={() => setPage('find')}>
                   <span className="quick-icon red"><Search /></span>
-                  <span>
-                    <b>Find someone to help</b>
-                    <small>Browse blood requests</small>
-                  </span>
+                  <span><b>Find someone to help</b><small>Browse blood requests</small></span>
                 </button>
 
                 <button className="quick-action" onClick={() => setPage('create')}>
                   <span className="quick-icon blue"><Plus /></span>
-                  <span>
-                    <b>Request blood</b>
-                    <small>For yourself or someone else</small>
-                  </span>
+                  <span><b>Request blood</b><small>For yourself or someone else</small></span>
                 </button>
 
                 <button className="quick-action" onClick={() => setPage('history')}>
                   <span className="quick-icon gold"><History /></span>
-                  <span>
-                    <b>Donation history</b>
-                    <small>See your impact</small>
-                  </span>
+                  <span><b>Donation history</b><small>See your impact</small></span>
                 </button>
 
                 <div className="availability">
@@ -696,18 +697,11 @@ export default function App() {
                     className={`toggle ${profile.available ? 'on' : ''}`}
                     onClick={async () => {
                       const v = !profile.available;
+                      const { error } = await supabase.from('profiles')
+                        .upsert({ ...profile, id: session.user.id, available: v });
 
-                      const { error } = await supabase
-                        .from('profiles')
-                        .upsert({
-                          ...profile,
-                          id: session.user.id,
-                          available: v
-                        });
-
-                      if (error) {
-                        flash(error.message);
-                      } else {
+                      if (error) flash(error.message);
+                      else {
                         setProfile({ ...profile, available: v });
                         setProfileForm({ ...profileForm, available: v });
                       }
@@ -727,17 +721,15 @@ export default function App() {
             <div className="panel-head">
               <div>
                 <h3>Find Needer</h3>
-                <p>Accept a request to offer help. Your contact details will be shared with the requester.</p>
+                <p>Accept a request to offer help.</p>
               </div>
             </div>
 
             <div className="filters">
               <label>
                 <span>Blood group</span>
-                <select
-                  value={filterGroup}
-                  onChange={e => setFilterGroup(e.target.value)}
-                >
+                <select value={filterGroup}
+                  onChange={e => setFilterGroup(e.target.value)}>
                   <option value="">All groups</option>
                   {GROUPS.map(g => <option key={g}>{g}</option>)}
                 </select>
@@ -752,13 +744,11 @@ export default function App() {
                 />
               </label>
 
-              <button
-                className="btn btn-outline"
+              <button className="btn btn-outline"
                 onClick={() => {
                   setFilterGroup('');
                   setFilterCity('');
-                }}
-              >
+                }}>
                 Clear
               </button>
             </div>
@@ -784,124 +774,80 @@ export default function App() {
 
             <form onSubmit={createRequest} className="form-grid">
               <Field label="Patient name" required>
-                <input
-                  required
-                  value={requestForm.patient_name}
+                <input required value={requestForm.patient_name}
                   onChange={e => setRequestForm({
-                    ...requestForm,
-                    patient_name: e.target.value
-                  })}
-                  placeholder="Patient's full name"
-                />
+                    ...requestForm, patient_name: e.target.value
+                  })} />
               </Field>
 
               <Field label="Blood group" required>
-                <select
-                  required
-                  value={requestForm.blood_group}
+                <select required value={requestForm.blood_group}
                   onChange={e => setRequestForm({
-                    ...requestForm,
-                    blood_group: e.target.value
-                  })}
-                >
+                    ...requestForm, blood_group: e.target.value
+                  })}>
                   <option value="">Select blood group</option>
                   {GROUPS.map(g => <option key={g}>{g}</option>)}
                 </select>
               </Field>
 
               <Field label="Units needed" required>
-                <input
-                  type="number"
-                  min="1"
-                  max="10"
-                  required
+                <input type="number" min="1" max="10" required
                   value={requestForm.units}
                   onChange={e => setRequestForm({
-                    ...requestForm,
-                    units: e.target.value
-                  })}
-                />
+                    ...requestForm, units: e.target.value
+                  })} />
               </Field>
 
               <Field label="Required date and time">
-                <input
-                  type="datetime-local"
+                <input type="datetime-local"
                   value={requestForm.required_at}
                   onChange={e => setRequestForm({
-                    ...requestForm,
-                    required_at: e.target.value
-                  })}
-                />
+                    ...requestForm, required_at: e.target.value
+                  })} />
               </Field>
 
               <Field label="Hospital / clinic" required>
-                <input
-                  required
-                  value={requestForm.hospital_name}
+                <input required value={requestForm.hospital_name}
                   onChange={e => setRequestForm({
-                    ...requestForm,
-                    hospital_name: e.target.value
-                  })}
-                  placeholder="Hospital name"
-                />
+                    ...requestForm, hospital_name: e.target.value
+                  })} />
               </Field>
 
               <Field label="City / area" required>
-                <input
-                  required
-                  value={requestForm.city}
+                <input required value={requestForm.city}
                   onChange={e => setRequestForm({
-                    ...requestForm,
-                    city: e.target.value
-                  })}
-                  placeholder="City or area"
-                />
+                    ...requestForm, city: e.target.value
+                  })} />
               </Field>
 
               <Field label="Full address" required wide>
-                <input
-                  required
-                  value={requestForm.address}
+                <input required value={requestForm.address}
                   onChange={e => setRequestForm({
-                    ...requestForm,
-                    address: e.target.value
-                  })}
-                  placeholder="Hospital address"
-                />
+                    ...requestForm, address: e.target.value
+                  })} />
               </Field>
 
               <Field label="Contact phone" required>
-                <input
-                  required
+                <input type="tel" required
                   value={requestForm.contact_phone}
                   onChange={e => setRequestForm({
-                    ...requestForm,
-                    contact_phone: e.target.value
-                  })}
-                  placeholder="Phone number"
-                />
+                    ...requestForm, contact_phone: e.target.value
+                  })} />
               </Field>
 
               <Field label="Additional notes">
-                <input
-                  value={requestForm.notes}
+                <input value={requestForm.notes}
                   onChange={e => setRequestForm({
-                    ...requestForm,
-                    notes: e.target.value
-                  })}
-                  placeholder="Optional details"
-                />
+                    ...requestForm, notes: e.target.value
+                  })} />
               </Field>
 
               <label className="emergency-check wide">
-                <input
-                  type="checkbox"
+                <input type="checkbox"
                   checked={requestForm.is_emergency}
                   onChange={e => setRequestForm({
-                    ...requestForm,
-                    is_emergency: e.target.checked
-                  })}
-                />
+                    ...requestForm, is_emergency: e.target.checked
+                  })} />
                 <span>
                   <ShieldAlert size={18} />
                   <b>Mark as emergency</b>
@@ -926,11 +872,8 @@ export default function App() {
                 <h3>My blood requests</h3>
                 <p>Requests you created and their current status.</p>
               </div>
-
-              <button
-                className="btn btn-primary"
-                onClick={() => setPage('create')}
-              >
+              <button className="btn btn-primary"
+                onClick={() => setPage('create')}>
                 <Plus size={16} /> New request
               </button>
             </div>
@@ -974,10 +917,8 @@ export default function App() {
             </div>
 
             {donations.length === 0 ? (
-              <Empty
-                title="No completed activity yet"
-                text="Your confirmed donations and received blood will appear here."
-              />
+              <Empty title="No completed activity yet"
+                text="Your confirmed donations and received blood will appear here." />
             ) : (
               <div className="table-wrap">
                 <table>
@@ -989,25 +930,17 @@ export default function App() {
                       <th>Request</th>
                     </tr>
                   </thead>
-
                   <tbody>
                     {donations.map(d => (
                       <tr key={d.id}>
                         <td>
                           <span className="status complete">Completed</span>
-                          <small>
-                            {d.donor_id === session.user.id
-                              ? 'Donation'
-                              : 'Blood received'}
-                          </small>
+                          <small>{d.donor_id === session.user.id
+                            ? 'Donation' : 'Blood received'}</small>
                         </td>
-
-                        <td>
-                          {d.donor_id === session.user.id
-                            ? (d.receiver?.full_name || 'Receiver')
-                            : (d.donor?.full_name || 'Donor')}
-                        </td>
-
+                        <td>{d.donor_id === session.user.id
+                          ? (d.receiver?.full_name || 'Receiver')
+                          : (d.donor?.full_name || 'Donor')}</td>
                         <td>{fmt(d.confirmed_at)}</td>
                         <td>{d.blood_group} · {d.units} unit(s)</td>
                       </tr>
@@ -1025,23 +958,21 @@ export default function App() {
             <div className="panel-head">
               <div>
                 <h3>Your achievements</h3>
-                <p>Badges are earned only after a receiver confirms a completed donation.</p>
+                <p>Earn badges after confirmed donations.</p>
               </div>
             </div>
 
             <div className="achievement-grid">
               {achievements.map(a => (
-                <div
-                  className={`achievement ${totalDonations >= a.count ? 'earned' : ''}`}
-                  key={a.title}
-                >
+                <div className={`achievement ${
+                  totalDonations >= a.count ? 'earned' : ''
+                }`} key={a.title}>
                   <span>{a.icon}</span>
                   <b>{a.title}</b>
                   <small>{a.desc}</small>
-                  <em>
-                    {totalDonations >= a.count
-                      ? 'Earned'
-                      : `${Math.max(0, a.count - totalDonations)} more to unlock`}
+                  <em>{totalDonations >= a.count
+                    ? 'Earned'
+                    : `${Math.max(0, a.count - totalDonations)} more to unlock`}
                   </em>
                 </div>
               ))}
@@ -1050,9 +981,8 @@ export default function App() {
             <div className="progress-block">
               <div>
                 <b>Donation progress</b>
-                <span>{totalDonations} completed</span>
+                <span>{totalDonations} completed donations</span>
               </div>
-
               <div className="progress">
                 <i style={{
                   width: `${Math.min(100, totalDonations / 50 * 100)}%`
@@ -1073,28 +1003,22 @@ export default function App() {
             </div>
 
             {notifications.length === 0 ? (
-              <Empty
-                title="You're all caught up"
-                text="New emergency and request notifications will appear here."
-              />
+              <Empty title="You're all caught up"
+                text="New notifications will appear here." />
             ) : (
               <div className="notification-list">
                 {notifications.map(n => (
-                  <button
-                    className={`notification ${n.is_read ? '' : 'unread'}`}
-                    key={n.id}
-                    onClick={() => markRead(n.id)}
-                  >
+                  <button className={`notification ${
+                    n.is_read ? '' : 'unread'
+                  }`} key={n.id} onClick={() => markRead(n.id)}>
                     <span className="notification-icon">
                       <Bell size={18} />
                     </span>
-
                     <span>
                       <b>{n.title}</b>
                       <small>{n.message}</small>
                       <time>{fmt(n.created_at)}</time>
                     </span>
-
                     {!n.is_read && <i className="dot" />}
                   </button>
                 ))}
@@ -1109,135 +1033,93 @@ export default function App() {
             <div className="panel-head">
               <div>
                 <h3>My profile</h3>
-                <p>Keep your information current so donors and requesters can contact you.</p>
+                <p>Keep your contact details updated.</p>
               </div>
             </div>
 
             <form className="form-grid" onSubmit={saveProfile}>
-
               <Field label="Full name" required>
-                <input
-                  type="text"
-                  required
-                  maxLength={100}
+                <input type="text" required maxLength={100}
                   autoComplete="name"
                   value={profileForm.full_name}
                   onChange={e => setProfileForm({
-                    ...profileForm,
-                    full_name: e.target.value
+                    ...profileForm, full_name: e.target.value
                   })}
-                  placeholder="Enter your full name"
-                />
+                  placeholder="Enter your full name" />
               </Field>
 
               <Field label="Contact number" required>
-                <input
-                  type="tel"
-                  required
-                  inputMode="tel"
-                  autoComplete="tel"
-                  maxLength={20}
+                <input type="tel" required inputMode="tel"
+                  autoComplete="tel" maxLength={20}
                   value={profileForm.phone}
                   onChange={e => setProfileForm({
-                    ...profileForm,
-                    phone: e.target.value
+                    ...profileForm, phone: e.target.value
                   })}
-                  placeholder="e.g. +8801XXXXXXXXX"
-                />
+                  placeholder="+8801XXXXXXXXX" />
               </Field>
 
               <Field label="Blood group" required>
-                <select
-                  required
-                  value={profileForm.blood_group}
+                <select required value={profileForm.blood_group}
                   onChange={e => setProfileForm({
-                    ...profileForm,
-                    blood_group: e.target.value
-                  })}
-                >
+                    ...profileForm, blood_group: e.target.value
+                  })}>
                   <option value="">Select blood group</option>
                   {GROUPS.map(g => <option key={g}>{g}</option>)}
                 </select>
               </Field>
 
               <Field label="City / area">
-                <input
-                  value={profileForm.city}
+                <input value={profileForm.city}
                   onChange={e => setProfileForm({
-                    ...profileForm,
-                    city: e.target.value
-                  })}
-                />
+                    ...profileForm, city: e.target.value
+                  })} />
               </Field>
 
               <Field label="Address" wide>
-                <input
-                  value={profileForm.address}
+                <input value={profileForm.address}
                   onChange={e => setProfileForm({
-                    ...profileForm,
-                    address: e.target.value
-                  })}
-                />
+                    ...profileForm, address: e.target.value
+                  })} />
               </Field>
 
               <Field label="Last donation date">
-                <input
-                  type="date"
+                <input type="date"
                   value={profileForm.last_donation_date || ''}
                   onChange={e => setProfileForm({
                     ...profileForm,
                     last_donation_date: e.target.value
-                  })}
-                />
+                  })} />
               </Field>
 
               <div className="field">
                 <span>Location coordinates</span>
-
                 <div className="coordinate-row">
-                  <input
-                    placeholder="Latitude"
+                  <input placeholder="Latitude"
                     value={profileForm.latitude ?? ''}
                     onChange={e => setProfileForm({
-                      ...profileForm,
-                      latitude: e.target.value
-                    })}
-                  />
-
-                  <input
-                    placeholder="Longitude"
+                      ...profileForm, latitude: e.target.value
+                    })} />
+                  <input placeholder="Longitude"
                     value={profileForm.longitude ?? ''}
                     onChange={e => setProfileForm({
-                      ...profileForm,
-                      longitude: e.target.value
-                    })}
-                  />
-
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    onClick={locateMe}
-                  >
+                      ...profileForm, longitude: e.target.value
+                    })} />
+                  <button type="button" className="btn btn-outline"
+                    onClick={locateMe}>
                     <MapPin size={16} /> Locate
                   </button>
                 </div>
               </div>
 
               <label className="emergency-check wide">
-                <input
-                  type="checkbox"
+                <input type="checkbox"
                   checked={!!profileForm.available}
                   onChange={e => setProfileForm({
-                    ...profileForm,
-                    available: e.target.checked
-                  })}
-                />
-
+                    ...profileForm, available: e.target.checked
+                  })} />
                 <span>
                   <b>Available to donate</b>
-                  <small>
-                    Allow your profile to be considered for nearby emergency alerts.
-                  </small>
+                  <small>Allow your profile to be considered for alerts.</small>
                 </span>
               </label>
 
@@ -1262,7 +1144,6 @@ function AuthScreen({
 }) {
   return (
     <div className="auth-page">
-
       <div className="auth-art">
         <div className="brand brand-light">
           <span className="brand-mark">
@@ -1277,9 +1158,8 @@ function AuthScreen({
         <div className="auth-message">
           <span className="eyebrow light">GIVE BLOOD. GIVE HOPE.</span>
           <h1>A little of you<br />can mean <i>everything.</i></h1>
-
           <p>
-            One community. One account, two ways to save lives —
+            One community. One account. Two ways to save lives —
             donate blood or request it when someone needs help.
           </p>
 
@@ -1296,79 +1176,52 @@ function AuthScreen({
       </div>
 
       <div className="auth-form-side">
-        <form
-          className="auth-card"
-          onSubmit={mode === 'login' ? signIn : signUp}
-        >
+        <form className="auth-card"
+          onSubmit={mode === 'login' ? signIn : signUp}>
           <div className="mobile-brand">
             <Droplet fill="currentColor" /> RED HOPE
           </div>
 
           <span className="eyebrow">WELCOME TO RED HOPE</span>
-
-          <h2>
-            {mode === 'login' ? 'Welcome back' : 'Create your account'}
-          </h2>
-
-          <p>
-            {mode === 'login'
-              ? 'Log in to continue to your dashboard.'
-              : 'Use one account for both donating and requesting blood.'}
-          </p>
+          <h2>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
+          <p>{mode === 'login'
+            ? 'Log in to continue to your dashboard.'
+            : 'One account for donating and requesting blood.'}</p>
 
           {mode === 'signup' && (
             <Field label="Full name" required>
-              <input
-                required
-                maxLength={100}
+              <input required maxLength={100}
                 value={auth.name}
                 onChange={e => setAuth({
-                  ...auth,
-                  name: e.target.value
+                  ...auth, name: e.target.value
                 })}
-                placeholder="Your full name"
-              />
+                placeholder="Your full name" />
             </Field>
           )}
 
           <Field label="Email address" required>
-            <input
-              type="email"
-              required
-              value={auth.email}
+            <input type="email" required value={auth.email}
               onChange={e => setAuth({
-                ...auth,
-                email: e.target.value
+                ...auth, email: e.target.value
               })}
-              placeholder="you@example.com"
-            />
+              placeholder="you@example.com" />
           </Field>
 
           <Field label="Password" required>
-            <input
-              type="password"
-              minLength="6"
-              required
+            <input type="password" minLength="6" required
               value={auth.password}
               onChange={e => setAuth({
-                ...auth,
-                password: e.target.value
+                ...auth, password: e.target.value
               })}
-              placeholder="At least 6 characters"
-            />
+              placeholder="At least 6 characters" />
           </Field>
 
           {notice && <div className="inline-notice">{notice}</div>}
 
-          <button
-            className="btn btn-primary auth-submit"
-            disabled={loading}
-          >
-            {loading
-              ? 'Please wait…'
-              : mode === 'login'
-                ? 'Log in'
-                : 'Create account'}
+          <button className="btn btn-primary auth-submit"
+            disabled={loading}>
+            {loading ? 'Please wait…'
+              : mode === 'login' ? 'Log in' : 'Create account'}
           </button>
 
           <div className="auth-switch">
@@ -1376,19 +1229,16 @@ function AuthScreen({
               ? "Don't have an account?"
               : 'Already registered?'}
 
-            <button
-              type="button"
+            <button type="button"
               onClick={() => setMode(
                 mode === 'login' ? 'signup' : 'login'
-              )}
-            >
+              )}>
               {mode === 'login' ? 'Sign up' : 'Log in'}
             </button>
           </div>
 
           <small className="auth-terms">
             By continuing, you agree to use Red Hope responsibly.
-            Never share or publish another person's medical details without permission.
           </small>
         </form>
       </div>
@@ -1401,7 +1251,6 @@ function SetupScreen() {
   return (
     <div className="setup-page">
       <div className="setup-card">
-
         <div className="brand">
           <span className="brand-mark">
             <Droplet fill="currentColor" />
@@ -1413,30 +1262,24 @@ function SetupScreen() {
         </div>
 
         <h1>Connect your Supabase project</h1>
-
         <p>
-          The application is ready. Add your Supabase project URL
-          and public anon/publishable key to configure the backend.
+          Add your Supabase URL and public anon/publishable key
+          to configure the backend.
         </p>
 
         <ol>
-          <li>
-            Create a project at
-            <a href="https://supabase.com" target="_blank" rel="noreferrer">
-              supabase.com
-            </a>.
+          <li>Create a project at
+            <a href="https://supabase.com" target="_blank"
+              rel="noreferrer"> supabase.com</a>.
           </li>
-          <li>Run <code>supabase/schema.sql</code> in the Supabase SQL Editor.</li>
-          <li>
-            Copy <code>.env.example</code> to <code>.env</code> and
-            fill in your project URL and anon key.
-          </li>
-          <li>Run <code>npm install</code>, then <code>npm run dev</code>.</li>
+          <li>Run your schema.sql in Supabase SQL Editor.</li>
+          <li>Configure your .env file.</li>
+          <li>Run npm install and npm run dev.</li>
         </ol>
 
         <div className="setup-note">
           <ShieldAlert size={18} />
-          Never put your Supabase service_role key in frontend code.
+          Never put your service_role key in frontend code.
         </div>
       </div>
     </div>
@@ -1457,10 +1300,7 @@ function Stat({ icon: Icon, label, value }) {
   return (
     <div className="stat-card">
       <span className="stat-icon"><Icon size={19} /></span>
-      <div>
-        <b>{value}</b>
-        <small>{label}</small>
-      </div>
+      <div><b>{value}</b><small>{label}</small></div>
     </div>
   );
 }
@@ -1478,10 +1318,8 @@ function Empty({ title, text }) {
 function RequestList({ items, currentUser, accept, loading }) {
   if (!items.length) {
     return (
-      <Empty
-        title="No matching blood requests"
-        text="Try another blood group or location, or check back later."
-      />
+      <Empty title="No matching blood requests"
+        text="Try another blood group or location, or check back later." />
     );
   }
 
@@ -1489,13 +1327,11 @@ function RequestList({ items, currentUser, accept, loading }) {
     <div className="request-list">
       {items.map(r => (
         <article className="request-card" key={r.id}>
-
           <div className="blood-badge">{r.blood_group}</div>
 
           <div className="request-main">
             <div className="request-title">
               <b>{r.patient_name}</b>
-
               {r.is_emergency && (
                 <span className="status emergency">
                   <ShieldAlert size={12} /> Emergency
@@ -1503,14 +1339,13 @@ function RequestList({ items, currentUser, accept, loading }) {
               )}
             </div>
 
-            <p>
-              <MapPin size={14} />
+            <p><MapPin size={14} />
               {r.hospital_name} · {r.city}
             </p>
 
             <div className="request-meta">
-              <span><Droplet size={13} />{r.units} unit(s)</span>
-              <span><Clock size={13} />{fmt(r.required_at)}</span>
+              <span><Droplet size={13} /> {r.units} unit(s)</span>
+              <span><Clock size={13} /> {fmt(r.required_at)}</span>
             </div>
 
             <small>
@@ -1520,11 +1355,9 @@ function RequestList({ items, currentUser, accept, loading }) {
 
           <div className="request-action">
             {r.status === 'pending' ? (
-              <button
-                className="btn btn-primary btn-small"
+              <button className="btn btn-primary btn-small"
                 disabled={loading || r.requester_id === currentUser}
-                onClick={() => accept(r.id)}
-              >
+                onClick={() => accept(r.id)}>
                 <HeartHandshake size={15} /> Accept
               </button>
             ) : (
@@ -1535,7 +1368,6 @@ function RequestList({ items, currentUser, accept, loading }) {
               </span>
             )}
           </div>
-
         </article>
       ))}
     </div>
@@ -1547,10 +1379,8 @@ function RequestTable({
 }) {
   if (!items.length) {
     return (
-      <Empty
-        title="Nothing here yet"
-        text="Your blood requests and accepted requests will appear here."
-      />
+      <Empty title="Nothing here yet"
+        text="Your blood requests and accepted requests will appear here." />
     );
   }
 
@@ -1576,7 +1406,6 @@ function RequestTable({
               </td>
 
               <td>{r.blood_group} · {r.units}</td>
-
               <td>{r.city || r.address}</td>
 
               <td>
@@ -1584,8 +1413,7 @@ function RequestTable({
                   r.status === 'completed'
                     ? 'complete'
                     : r.status === 'accepted'
-                      ? 'accepted'
-                      : 'pending'
+                      ? 'accepted' : 'pending'
                 }`}>
                   {r.status}
                 </span>
@@ -1596,22 +1424,33 @@ function RequestTable({
                   own ? (
                     <>
                       <b>{r.donor?.full_name || 'Donor'}</b>
-                      <small>
-                        {r.donor?.phone || 'Contact shared after acceptance'}
-                      </small>
 
-                      <button
-                        className="btn btn-primary btn-small"
+                      {r.donor?.phone ? (
+                        <a href={`tel:${r.donor.phone}`}>
+                          {r.donor.phone}
+                        </a>
+                      ) : (
+                        <small className="error-text">
+                          Donor contact number not available.
+                        </small>
+                      )}
+
+                      <button className="btn btn-primary btn-small"
                         disabled={loading}
-                        onClick={() => onConfirm(r.id)}
-                      >
+                        onClick={() => onConfirm(r.id)}>
                         <Check size={14} /> Confirm received
                       </button>
                     </>
                   ) : (
                     <>
                       <b>{r.requester?.full_name || 'Requester'}</b>
-                      <small>{r.requester?.phone || ''}</small>
+                      {r.requester?.phone ? (
+                        <a href={`tel:${r.requester.phone}`}>
+                          {r.requester.phone}
+                        </a>
+                      ) : (
+                        <small>Contact number not available.</small>
+                      )}
                     </>
                   )
                 ) : r.status === 'completed'
