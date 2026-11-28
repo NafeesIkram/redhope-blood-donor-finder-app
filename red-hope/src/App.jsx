@@ -1374,13 +1374,16 @@ function RequestList({ items, currentUser, accept, loading }) {
   );
 }
 
+
 function RequestTable({
   items, own, accepted, onConfirm, loading
 }) {
   if (!items.length) {
     return (
-      <Empty title="Nothing here yet"
-        text="Your blood requests and accepted requests will appear here." />
+      <Empty
+        title="Nothing here yet"
+        text="Your blood requests and accepted requests will appear here."
+      />
     );
   }
 
@@ -1405,15 +1408,21 @@ function RequestTable({
                 <small>{r.hospital_name}</small>
               </td>
 
-              <td>{r.blood_group} · {r.units}</td>
-              <td>{r.city || r.address}</td>
+              <td>
+                {r.blood_group} · {r.units}
+              </td>
+
+              <td>
+                {r.city || r.address}
+              </td>
 
               <td>
                 <span className={`status ${
                   r.status === 'completed'
                     ? 'complete'
                     : r.status === 'accepted'
-                      ? 'accepted' : 'pending'
+                      ? 'accepted'
+                      : 'pending'
                 }`}>
                   {r.status}
                 </span>
@@ -1422,11 +1431,30 @@ function RequestTable({
               <td>
                 {r.status === 'accepted' ? (
                   own ? (
-                    <>
-                      <b>{r.donor?.full_name || 'Donor'}</b>
+
+                    // REQUESTER: DONOR DETAILS + CONFIRM BUTTON
+                    <div style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      gap: '9px',
+                      padding: '8px 0'
+                    }}>
+
+                      <b>
+                        {r.donor?.full_name || 'Donor'}
+                      </b>
 
                       {r.donor?.phone ? (
-                        <a href={`tel:${r.donor.phone}`}>
+                        <a
+                          href={`tel:${r.donor.phone}`}
+                          style={{
+                            display: 'inline-block',
+                            color: '#c21d25',
+                            marginBottom: '3px',
+                            textDecoration: 'underline'
+                          }}
+                        >
                           {r.donor.phone}
                         </a>
                       ) : (
@@ -1435,27 +1463,59 @@ function RequestTable({
                         </small>
                       )}
 
-                      <button className="btn btn-primary btn-small"
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-small"
                         disabled={loading}
-                        onClick={() => onConfirm(r.id)}>
-                        <Check size={14} /> Confirm received
+                        onClick={() => onConfirm(r.id)}
+                      >
+                        <Check size={14} />
+                        Confirm received
                       </button>
-                    </>
+
+                    </div>
+
                   ) : (
-                    <>
-                      <b>{r.requester?.full_name || 'Requester'}</b>
+
+                    // DONOR: REQUESTER DETAILS
+                    <div style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      gap: '9px',
+                      padding: '8px 0'
+                    }}>
+
+                      <b>
+                        {r.requester?.full_name || 'Requester'}
+                      </b>
+
                       {r.requester?.phone ? (
-                        <a href={`tel:${r.requester.phone}`}>
+                        <a
+                          href={`tel:${r.requester.phone}`}
+                          style={{
+                            color: '#c21d25',
+                            textDecoration: 'underline'
+                          }}
+                        >
                           {r.requester.phone}
                         </a>
                       ) : (
-                        <small>Contact number not available.</small>
+                        <small>
+                          Contact number not available.
+                        </small>
                       )}
-                    </>
+
+                    </div>
                   )
-                ) : r.status === 'completed'
-                  ? 'Donation confirmed'
-                  : 'Waiting for donor'}
+
+                ) : r.status === 'completed' ? (
+                  <span className="status complete">
+                    Donation confirmed
+                  </span>
+                ) : (
+                  <span>Waiting for donor</span>
+                )}
               </td>
             </tr>
           ))}
@@ -1464,3 +1524,4 @@ function RequestTable({
     </div>
   );
 }
+
