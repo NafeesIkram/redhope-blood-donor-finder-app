@@ -359,7 +359,7 @@ export default function App() {
 
     const { error } = await supabase.rpc(
       'accept_blood_request',
-      { request_id: id }
+      { p_request_id: id }
     );
 
     setLoading(false);
@@ -384,7 +384,7 @@ export default function App() {
 
     const { error } = await supabase.rpc(
       'confirm_blood_donation',
-      { request_id: id }
+      { p_request_id: id }
     );
 
     setLoading(false);
