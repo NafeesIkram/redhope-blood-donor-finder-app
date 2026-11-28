@@ -359,7 +359,7 @@ export default function App() {
 
     const { error } = await supabase.rpc(
       'accept_blood_request',
-      { p_request_id: id }
+      {request_id: id }
     );
 
     setLoading(false);
